@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ESP32 IoT Dashboard</title>
+
+<style>
+    * {
+        box-sizing: border-box;
+    }
+
+    body {
+        margin: 0;
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 20px;
+        font-family: Arial, sans-serif;
+        color: white;
+        background-color: #0f2417;
+        background-image: url("images.jpeg"), linear-gradient(135deg, #0f2417 0%, #1b4332 50%, #081c15 100%);
+        background-size: cover;
+        background-position: center;
+        background-repeat: no-repeat;
+    }
+
+    .container {
+        background: rgba(0, 0, 0, 0.55);
+        backdrop-filter: blur(8px);
+        width: 100%;
+        max-width: 360px;
+        padding: 24px;
+        border-radius: 15px;
+        text-align: center;
+        box-shadow: 0 0 20px rgba(0, 0, 0, 0.8);
+    }
+
+    h2 {
+        margin-top: 0;
+        margin-bottom: 12px;
+    }
+
+    .status {
+        font-size: 13px;
+        color: #cfd8dc;
+        margin-bottom: 16px;
+        min-height: 18px;
+    }
+
+    .status.ok {
+        color: #69f0ae;
+    }
+
+    .status.err {
+        color: #ffab91;
+    }
+
+    .sensor-box {
+        padding: 15px;
+        margin: 10px 0;
+        background: rgba(255, 255, 255, 0.20);
+        border-radius: 10px;
+        font-size: 20px;
+    }
+
+    .btn {
+        padding: 12px 25px;
+        font-size: 18px;
+        margin-top: 12px;
+        border: none;
+        border-radius: 10px;
+        cursor: pointer;
+        width: 100%;
+        color: white;
+        transition: opacity 0.2s ease;
+    }
+
+    .btn:hover {
+        opacity: 0.9;
+    }
+
+    .on { background: #00c853; }
+    .off { background: #d32f2f; }
+
+    .endpoint-config {
+        margin-top: 18px;
+        padding-top: 14px;
+        border-top: 1px solid rgba(255, 255, 255, 0.18);
+        display: flex;
+        gap: 8px;
+    }
+
+    .endpoint-config input {
+        flex: 1;
+        min-width: 0;
+        padding: 8px 10px;
+        border-radius: 8px;
+        border: 1px solid rgba(255, 255, 255, 0.25);
+        background: rgba(255, 255, 255, 0.12);
+        color: white;
+        font-size: 13px;
+    }
+
+    .endpoint-config button {
+        padding: 8px 12px;
+        border: none;
+        border-radius: 8px;
+        background: rgba(255, 255, 255, 0.22);
+        color: white;
+        cursor: pointer;
+        font-size: 13px;
+    }
+</style>
+</head>
+
+<body>
+
+<div class="container">
+    <h2>🌿 IoT Plant Monitoring</h2>
+    <div id="status" class="status">Connecting to ESP32...</div>
+
+    <div class="sensor-box">
+        🌡️ Temperature: <span id="temp">--</span> °C
+    </div>
+
+    <div class="sensor-box">
+        💧 Humidity: <span id="humi">--</span> %
+    </div>
+
+    <div class="sensor-box">
+        🌱 Soil Moisture: <span id="moist">--</span> %
+    </div>
+
+    <button id="pumpOn" class="btn on">Pump ON</button>
+    <button id="pumpOff" class="btn off">Pump OFF</button>
+
+    <form id="espForm" class="endpoint-config">
+        <input id="espUrl" type="url" aria-label="ESP32 Endpoint URL" placeholder="https://your-esp32-tunnel">
+        <button type="submit">Save</button>
+    </form>
+</div>
+
+<script>
+    const DEFAULT_ESP = "http://10.104.109.37";
+    const STORAGE_KEY = "esp32_endpoint_url";
+
+    function normalizeBaseUrl(raw) {
+        return (raw || DEFAULT_ESP).trim().replace(/\/+$/, "");
+    }
+
+    const params = new URLSearchParams(window.location.search);
+    const paramEsp = params.get("esp");
+    if (paramEsp) {
+        localStorage.setItem(STORAGE_KEY, normalizeBaseUrl(paramEsp));
+    }
+
+    let espBaseUrl = normalizeBaseUrl(localStorage.getItem(STORAGE_KEY) || DEFAULT_ESP);
+    const espInput = document.getElementById("espUrl");
+    const statusEl = document.getElementById("status");
+    espInput.value = espBaseUrl;
+
+    function setStatus(message, type) {
+        statusEl.textContent = message;
+        statusEl.className = "status" + (type ? " " + type : "");
+    }
+
+    async function updateData() {
+        try {
+            const res = await fetch(espBaseUrl + "/sensor");
+            if (!res.ok) {
+                throw new Error("HTTP " + res.status);
+            }
+            const data = await res.json();
+            document.getElementById("temp").textContent = data.temp ?? "--";
+            document.getElementById("humi").textContent = data.humi ?? "--";
+            document.getElementById("moist").textContent = data.moist ?? "--";
+            setStatus("Connected to " + espBaseUrl, "ok");
+        } catch (err) {
+            const mixedContentHint =
+                window.location.protocol === "https:" && espBaseUrl.startsWith("http://")
+                    ? " (HTTPS page cannot reach http:// LAN IP directly; set an HTTPS tunnel URL below)"
+                    : "";
+            setStatus("ESP32 offline or unreachable" + mixedContentHint, "err");
+        }
+    }
+
+    async function setPump(state) {
+        try {
+            const res = await fetch(espBaseUrl + "/pump?state=" + encodeURIComponent(state));
+            if (!res.ok) {
+                throw new Error("HTTP " + res.status);
+            }
+            setStatus("Pump turned " + state.toUpperCase(), "ok");
+        } catch (err) {
+            setStatus("Failed to send pump command", "err");
+        }
+    }
+
+    document.getElementById("pumpOn").onclick = () => setPump("on");
+    document.getElementById("pumpOff").onclick = () => setPump("off");
+
+    document.getElementById("espForm").addEventListener("submit", (e) => {
+        e.preventDefault();
+        espBaseUrl = normalizeBaseUrl(espInput.value);
+        espInput.value = espBaseUrl;
+        localStorage.setItem(STORAGE_KEY, espBaseUrl);
+        setStatus("Connecting to " + espBaseUrl + "...", "");
+        updateData();
+    });
+
+    updateData();
+    setInterval(updateData, 2000);
+</script>
+
+</body>
+</html>
